@@ -1,0 +1,39 @@
+{
+  "totalStores": 12460,
+  "geocoded": 12451,
+  "cityMatched": 9632,
+  "countryMatched": 2819,
+  "failed": 9,
+  "countsPerChain": {
+    "Blockbuster": 8979,
+    "Hollywood Video": 1058,
+    "Video Ezy": 393,
+    "Family Video": 377,
+    "Xtra-Vision": 215,
+    "Erols": 140,
+    "Errols (South America)": 55,
+    "Movie Gallery": 621,
+    "Mammoth Video": 19,
+    "Independent": 297,
+    "Jumbo Video": 43,
+    "Rogers Plus": 244,
+    "West Coast Video": 19
+  },
+  "bbox": {
+    "minLat": -53.16282,
+    "maxLat": 64.83778,
+    "minLng": -158.0582,
+    "maxLng": 178.00417
+  },
+  "mapBordersPx": {
+    "left": 76,
+    "top": 69,
+    "right": 86,
+    "bottom": 89
+  },
+  "mergeStats": {
+    "updated": 5175,
+    "added": 1012,
+    "reGeocoded": 0
+  }
+}

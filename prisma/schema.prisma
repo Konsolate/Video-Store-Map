@@ -1,0 +1,55 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Store {
+  // The original sheet id, e.g. "bb-00000", "hv-0001"
+  id           String   @id
+  chain        String
+  city         String
+  state        String
+  country      String
+  countryCode  String
+  address      String
+  postalCode   String
+  phone        String
+  storeNumber  String
+  lat          Float?
+  lng          Float?
+  geoSource    String? // "city" | "country" | null
+
+  // User-editable fields (per spec)
+  active       Boolean? // null = unknown, true = open, false = closed
+  openedDate   DateTime?
+  renamedDate  DateTime?
+  renamedTo    String?
+  closedDate   DateTime?
+  specialty    String?
+  notes        String?
+
+  // Images stored as JSON array: [{ url, caption }]
+  images       String   @default("[]")
+
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([chain])
+  @@index([countryCode])
+  @@index([active])
+}
+
+model User {
+  id        String   @id @default(cuid())
+  email     String   @unique
+  name      String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
