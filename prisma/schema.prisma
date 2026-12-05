@@ -14,6 +14,7 @@ model Store {
   // The original sheet id, e.g. "bb-00000", "hv-0001"
   id           String   @id
   chain        String
+  storeName    String   @default("") // display name (e.g. "Blockbuster – Bend")
   city         String
   state        String
   country      String
@@ -24,7 +25,7 @@ model Store {
   storeNumber  String
   lat          Float?
   lng          Float?
-  geoSource    String? // "city" | "country" | null
+  geoSource    String? // "city" | "country" | "state" | "mapbox" | "user" | null
 
   // User-editable fields (per spec)
   active       Boolean? // null = unknown, true = open, false = closed
@@ -35,8 +36,19 @@ model Store {
   specialty    String?
   notes        String?
 
-  // Images stored as JSON array: [{ url, caption }]
-  images       String   @default("[]")
+  // Tags stored as JSON array: ["independent", "former", etc.]
+  tags         String   @default("[]")
+
+  // --- Admin/locking fields ---
+  locked       Boolean  @default(false)   // true = no edits except admin
+  lockedBy     String   @default("")       // who locked it
+  lockedAt     DateTime?                   // when
+  pending      Boolean  @default(false)   // true = public submission awaiting approval
+  source       String   @default("import") // "import" | "public" | "admin"
+  createdBy    String   @default("")
+
+  // Images — now a separate table (StoreImage)
+  images       StoreImage[]
 
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
@@ -44,6 +56,22 @@ model Store {
   @@index([chain])
   @@index([countryCode])
   @@index([active])
+  @@index([state])
+  @@index([pending])
+  @@index([locked])
+}
+
+model StoreImage {
+  id        String   @id @default(cuid())
+  storeId   String
+  url       String
+  caption   String   @default("")
+  sortOrder Int      @default(0)
+  createdAt DateTime @default(now())
+
+  store Store @relation(fields: [storeId], references: [id], onDelete: Cascade)
+
+  @@index([storeId])
 }
 
 model User {

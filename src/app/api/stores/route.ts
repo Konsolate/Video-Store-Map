@@ -1,17 +1,24 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import type { StoreDTO, StoreImage } from "@/lib/types/store";
+import { normalizeStoreInput } from "@/lib/normalize";
+import { verifyToken, COOKIE } from "@/lib/auth";
+import { cookies } from "next/headers";
+import { randomUUID } from "crypto";
 
-function toDTO(row: any): StoreDTO {
-  let images: StoreImage[] = [];
+export const dynamic = "force-dynamic";
+
+function toPin(row: any) {
+  let tags: string[] = [];
   try {
-    images = row.images ? JSON.parse(row.images) : [];
+    tags = row.tags ? JSON.parse(row.tags) : [];
   } catch {
-    images = [];
+    tags = [];
   }
+  const thumb = row.images?.[0]?.url || null;
   return {
     id: row.id,
     chain: row.chain,
+    storeName: row.storeName || `${row.chain} - ${row.city}`,
     city: row.city ?? "",
     state: row.state ?? "",
     country: row.country ?? "",
@@ -30,92 +37,95 @@ function toDTO(row: any): StoreDTO {
     closedDate: row.closedDate ? row.closedDate.toISOString() : null,
     specialty: row.specialty,
     notes: row.notes,
-    images,
-    createdAt: row.createdAt.toISOString(),
-    updatedAt: row.updatedAt.toISOString(),
+    tags,
+    images: [],  // empty array for pin list (use thumb for tooltip image)
+    locked: row.locked,
+    pending: row.pending,
+    source: row.source,
+    thumb,
   };
 }
 
-// GET /api/stores?chain=&active=&q=&limit=
+// GET /api/stores?chain=&active=&q=&limit=&pending=&bbox=
 export async function GET(req: NextRequest) {
-  const url = req.nextUrl;
-  const chain = url.searchParams.get("chain");
-  const active = url.searchParams.get("active"); // "true" | "false" | null
-  const q = url.searchParams.get("q")?.trim();
-  const limitParam = url.searchParams.get("limit");
+  const sp = req.nextUrl.searchParams;
+  const chain = sp.get("chain");
+  const active = sp.get("active");
+  const q = sp.get("q")?.trim();
+  const limitParam = sp.get("limit");
   const limit = limitParam ? parseInt(limitParam, 10) : undefined;
+  const showPending = sp.get("pending") === "true";
+
+  // Check if admin — admins see pending stores, public doesn't
+  const isAdmin = await verifyToken((await cookies()).get(COOKIE)?.value);
 
   const where: any = {};
   if (chain && chain !== "all") where.chain = chain;
   if (active === "true") where.active = true;
   if (active === "false") where.active = false;
 
-  // Light text search on city + country + chain + storeNumber
   if (q) {
     where.OR = [
+      { chain: { contains: q } },
+      { storeName: { contains: q } },
       { city: { contains: q } },
       { country: { contains: q } },
       { state: { contains: q } },
       { address: { contains: q } },
       { storeNumber: { contains: q } },
-      { chain: { contains: q } },
+      { specialty: { contains: q } },
+      { notes: { contains: q } },
+      { renamedTo: { contains: q } },
     ];
+  }
+
+  // Public users don't see pending stores; admins can optionally filter for them
+  if (!isAdmin) {
+    where.pending = false;
+  } else if (showPending) {
+    where.pending = true;
   }
 
   const rows = await db.store.findMany({
     where,
     orderBy: { id: "asc" },
     take: limit,
+    include: {
+      images: { orderBy: { sortOrder: "asc" }, take: 1 },
+    },
   });
-  const dtos = rows.map(toDTO);
-  return NextResponse.json({ stores: dtos, count: dtos.length });
+  const pins = rows.map(toPin);
+  return NextResponse.json({ stores: pins, count: pins.length });
 }
 
-// POST /api/stores  -- create a new store (used by the add form)
+// POST /api/stores — create a new store
 export async function POST(req: NextRequest) {
-  let body: any;
-  try {
-    body = await req.json();
-  } catch {
-    return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
-  }
+  const body = await req.json().catch(() => null);
+  if (!body) return NextResponse.json({ error: "Invalid JSON body" }, { status: 400 });
+
+  const isAdmin = await verifyToken((await cookies()).get(COOKIE)?.value);
+  const cleaned = normalizeStoreInput(body as Record<string, unknown>);
 
   const {
-    chain,
-    city,
-    state,
-    country,
-    countryCode,
-    address,
-    postalCode,
-    phone,
-    storeNumber,
-    lat,
-    lng,
-    active,
-    openedDate,
-    renamedDate,
-    renamedTo,
-    closedDate,
-    specialty,
-    notes,
-  } = body;
+    chain, city, state, country, countryCode, address,
+    postalCode, phone, storeNumber, lat, lng,
+    active, openedDate, renamedDate, renamedTo, closedDate,
+    specialty, notes, tags,
+  } = cleaned as any;
 
   if (!chain || !city) {
-    return NextResponse.json(
-      { error: "chain and city are required" },
-      { status: 400 },
-    );
+    return NextResponse.json({ error: "chain and city are required" }, { status: 400 });
   }
 
-  // Generate a stable id like "custom-<cuid>"
-  const id = body.id || `custom-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+  const id = body.id || `custom-${Date.now().toString(36)}-${randomUUID().slice(0, 6)}`;
+  const storeName = body.storeName || `${chain} - ${city}`;
 
   const created = await db.store.upsert({
     where: { id },
     create: {
       id,
       chain,
+      storeName,
       city,
       state: state ?? "",
       country: country ?? "",
@@ -134,10 +144,13 @@ export async function POST(req: NextRequest) {
       closedDate: closedDate ? new Date(closedDate) : null,
       specialty: specialty ?? "",
       notes: notes ?? "",
-      images: "[]",
+      tags: JSON.stringify(tags ?? []),
+      pending: isAdmin ? false : true,
+      source: isAdmin ? "admin" : "public",
+      createdBy: isAdmin ? "admin" : "public",
     },
     update: {},
   });
 
-  return NextResponse.json({ store: toDTO(created) }, { status: 201 });
+  return NextResponse.json({ store: created }, { status: 201 });
 }

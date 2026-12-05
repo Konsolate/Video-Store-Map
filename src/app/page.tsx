@@ -3,18 +3,26 @@
 import { useCallback, useEffect, useMemo, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
-import { Loader2, AlertCircle } from "lucide-react";
+import { Loader2, AlertCircle, Shield } from "lucide-react";
 import type { StoreDTO, Chain } from "@/lib/types/store";
 import { ALL_CHAINS } from "@/lib/types/store";
+// Note: Chain is now a plain string (88+ distinct chain names in the
+// dataset). ALL_CHAINS is only used for URL param pre-validation — any
+// string is accepted as a valid chain at runtime.
 import {
   fetchStores,
   fetchStats,
+  adminSession,
+  deleteStore,
+  toggleLock,
   type StatsResponse,
 } from "@/lib/api";
 import { StoreSidebar } from "@/components/store-sidebar";
 import { EmbedOverlay } from "@/components/embed-overlay";
 import { StoreFormDialog } from "@/components/store-form-dialog";
 import { MapLegend } from "@/components/map-legend";
+import { useToast } from "@/hooks/use-toast";
+import { AdminPanel } from "@/components/admin-panel";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 
@@ -35,6 +43,7 @@ type ActiveFilter = "all" | "active" | "inactive" | "unknown";
 
 function HomeInner() {
   const searchParams = useSearchParams();
+  const { toast } = useToast();
 
   // --- URL params (read once on mount) ---
   // ?embed=true                  → use compact overlay UI instead of sidebar
@@ -57,7 +66,8 @@ function HomeInner() {
   const [debouncedSearch, setDebouncedSearch] = useState(initialQ.trim());
   const [matchedIds, setMatchedIds] = useState<Set<string>>(new Set());
   const [selectedChainFilter, setSelectedChainFilter] = useState<Set<Chain>>(() => {
-    if (initialChain && ALL_CHAINS.includes(initialChain)) {
+    if (initialChain) {
+      // Accept any chain name as a URL param (dataset has 88+ dynamic chains)
       return new Set([initialChain]);
     }
     return new Set();
@@ -67,10 +77,15 @@ function HomeInner() {
       ? initialActive
       : "all",
   );
+  const [stateFilter, setStateFilter] = useState<string>("all");
   const [focusStoreId, setFocusStoreId] = useState<string | null>(initialFocus || null);
 
   const [formOpen, setFormOpen] = useState(false);
   const [editingStore, setEditingStore] = useState<StoreDTO | null>(null);
+
+  // Admin state
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [adminPanelOpen, setAdminPanelOpen] = useState(false);
 
   // Auto-detect iframe context (treat as embed if inside an iframe, even
   // without ?embed=true, since that's the common wiki case).
@@ -85,17 +100,22 @@ function HomeInner() {
   }, []);
   const useEmbedLayout = embedMode || inIframe;
 
-  // Load all stores + stats on mount
+  // Load all stores + stats + admin session on mount
   useEffect(() => {
     let cancelled = false;
     (async () => {
       setLoading(true);
       setError(null);
       try {
-        const [s, st] = await Promise.all([fetchStores(), fetchStats()]);
+        const [s, st, admin] = await Promise.all([
+          fetchStores(),
+          fetchStats(),
+          adminSession(),
+        ]);
         if (cancelled) return;
         setStores(s);
         setStats(st);
+        setIsAdmin(admin);
       } catch (e: any) {
         if (!cancelled) setError(e?.message || "Failed to load stores");
       } finally {
@@ -138,13 +158,16 @@ function HomeInner() {
       if (activeFilter === "active" && s.active !== true) return false;
       if (activeFilter === "inactive" && s.active !== false) return false;
       if (activeFilter === "unknown" && s.active !== null) return false;
+      if (stateFilter && stateFilter !== "all") {
+        const key = s.state || s.country || "(unknown)";
+        if (key !== stateFilter) return false;
+      }
       return true;
     });
-  }, [stores, matchedIds, selectedChainFilter, activeFilter]);
+  }, [stores, matchedIds, selectedChainFilter, activeFilter, stateFilter]);
 
   const countsPerChain = useMemo(() => {
     const out: Record<string, number> = {};
-    for (const c of ALL_CHAINS) out[c] = 0;
     for (const s of stores) out[s.chain] = (out[s.chain] || 0) + 1;
     return out;
   }, [stores]);
@@ -205,6 +228,8 @@ function HomeInner() {
             search={search}
             onAddStore={() => { setEditingStore(null); setFormOpen(true); }}
             onFocusStore={handleFocusStore}
+            stateFilter={stateFilter}
+            onStateFilterChange={setStateFilter}
           />
         </aside>
       )}
@@ -258,6 +283,24 @@ function HomeInner() {
                   highlightedIds={highlightIds}
                   onEdit={handleEdit}
                   onUpdated={handleUpdated}
+                  onDelete={async (id) => {
+                    try {
+                      await deleteStore(id);
+                      toast({ title: "Deleted", description: id });
+                      setStores((prev) => prev.filter((s) => s.id !== id));
+                    } catch (e: any) {
+                      toast({ title: "Delete failed", description: e?.message, variant: "destructive" });
+                    }
+                  }}
+                  onToggleLock={async (id, locked) => {
+                    try {
+                      await toggleLock(id, locked);
+                      setStores((prev) => prev.map((s) => s.id === id ? { ...s, locked: !locked } : s));
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  isAdmin={isAdmin}
                   focusStoreId={focusStoreId}
                   bbox={stats?.bbox ?? null}
                 />
@@ -293,6 +336,19 @@ function HomeInner() {
                 unknownCount={statusCounts.unknown}
               />
             )}
+
+            {/* Admin button (top-left, floating) */}
+            {!loading && (
+              <Button
+                size="sm"
+                variant={isAdmin ? "secondary" : "outline"}
+                className="absolute top-2 left-2 z-[1000] h-8 shadow-sm"
+                onClick={() => setAdminPanelOpen(true)}
+              >
+                <Shield className={`h-3.5 w-3.5 mr-1 ${isAdmin ? "text-primary" : ""}`} />
+                {isAdmin ? "Admin" : "Admin"}
+              </Button>
+            )}
           </>
         )}
       </main>
@@ -303,6 +359,27 @@ function HomeInner() {
         onOpenChange={setFormOpen}
         store={editingStore}
         onSaved={handleSaved}
+      />
+
+      {/* Admin panel */}
+      <AdminPanel
+        open={adminPanelOpen}
+        onOpenChange={setAdminPanelOpen}
+        isAdmin={isAdmin}
+        onAdminChange={setIsAdmin}
+        onStoresChanged={() => {
+          // Reload stores after admin actions (delete, merge, lock)
+          (async () => {
+            try {
+              const s = await fetchStores();
+              setStores(s);
+            } catch (e) {
+              // ignore
+            }
+          })();
+        }}
+        onFocusStore={handleFocusStore}
+        onEditStore={handleEdit}
       />
     </div>
   );

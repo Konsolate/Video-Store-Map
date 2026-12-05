@@ -31,7 +31,13 @@ def extract_pdf_text():
 
 # Match a store# line: starts with whitespace, 5 digits, then content
 # (counterparty + cure amount). The line must NOT be a page header.
-STORE_NUM_LINE_RE = re.compile(r"^\s*(\d{5})\s+(.*)$")
+# Match a store# line: 5 digits at the BEGINNING of the line (column 0,
+# NO leading whitespace), followed by whitespace and the counterparty.
+# The no-leading-whitespace requirement is critical — address lines like
+# "          17555 SW FARMINGTON ROAD" are indented and must NOT match.
+# (Previously used `^\s*(\d{5})` which matched indented address lines
+# and created phantom store entries from street numbers.)
+STORE_NUM_LINE_RE = re.compile(r"^(\d{5})\s+(.+)$")
 # Match "LEASE END DATE: MM/DD/YYYY"
 LEASE_DATE_RE = re.compile(r"LEASE END DATE:\s*(\d{1,2}/\d{1,2}/\d{4})", re.IGNORECASE)
 # Match "<CITY>, <ST>" anywhere on a line

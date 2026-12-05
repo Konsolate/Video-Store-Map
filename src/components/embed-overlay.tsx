@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Search, Plus, X, ExternalLink } from "lucide-react";
 import type { StoreDTO, Chain } from "@/lib/types/store";
-import { ALL_CHAINS, CHAIN_COLORS } from "@/lib/types/store";
+import { ALL_CHAINS, getChainColor } from "@/lib/types/store";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import {
@@ -205,7 +205,7 @@ export function EmbedOverlay({
                   <div className="flex items-center gap-1.5">
                     <span
                       className="h-2 w-2 rounded-full shrink-0"
-                      style={{ background: CHAIN_COLORS[s.chain as Chain] || "#888" }}
+                      style={{ background: getChainColor(s.chain) }}
                       aria-hidden
                     />
                     <span className="text-[11px] font-medium truncate flex-1">

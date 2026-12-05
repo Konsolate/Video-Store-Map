@@ -63,7 +63,6 @@ async function main() {
         closedDate: s.closedDate ? new Date(s.closedDate) : null,
         specialty: s.specialty || "",
         notes: s.notes || "",
-        images: "[]",
       },
       update: {
         // Update existing rows with merged data

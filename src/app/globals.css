@@ -166,12 +166,13 @@
 
 /* Custom pin marker */
 .store-pin {
-  background: transparent;
-  border: none;
+  background: transparent !important;
+  border: none !important;
 }
 .store-pin .pin-dot {
-  width: 16px;
-  height: 16px;
+  display: block;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   border: 2px solid #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
@@ -185,8 +186,8 @@
               0 1px 4px rgba(0, 0, 0, 0.55);
 }
 .store-pin.pin-highlight .pin-dot {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border: 3px solid #fff;
   box-shadow: 0 0 0 4px rgba(255, 215, 0, 0.55),
               0 2px 6px rgba(0, 0, 0, 0.55);

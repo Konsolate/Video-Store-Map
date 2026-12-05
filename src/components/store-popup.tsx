@@ -1,9 +1,9 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { Pencil, Star, Calendar, Tag, FileText, ImageIcon } from "lucide-react";
+import { useState, useEffect, type ReactNode } from "react";
+import { Pencil, Star, Calendar, Tag, FileText, ImageIcon, ExternalLink, Trash2, Lock, Unlock } from "lucide-react";
 import type { StoreDTO } from "@/lib/types/store";
-import { CHAIN_COLORS } from "@/lib/types/store";
+import { getChainColor } from "@/lib/types/store";
 import { patchStore } from "@/lib/api";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -28,13 +28,83 @@ function activeLabel(active: boolean | null): { text: string; cls: string } {
   return { text: "Unknown", cls: "bg-muted text-muted-foreground border-border" };
 }
 
+/**
+ * Convert text containing URLs and wiki-style <ref> tags into React nodes
+ * with clickable links.
+ *
+ * Handles:
+ *   - <ref name="X">URL</ref>  → clickable "source" link
+ *   - bare URLs                → clickable links
+ *   - everything else          → plain text
+ */
+function linkifyText(text: string): ReactNode[] {
+  const nodes: ReactNode[] = [];
+  // Combined regex: matches <ref...>URL</ref> OR bare URLs
+  const refOrUrl = /<ref\b[^>]*>(https?:\/\/[^<]+)<\/ref>|(https?:\/\/[^\s<]+)/gi;
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+  let key = 0;
+
+  while ((match = refOrUrl.exec(text)) !== null) {
+    // Text before the match
+    if (match.index > lastIndex) {
+      nodes.push(text.slice(lastIndex, match.index));
+    }
+
+    const url = match[1] || match[2]; // group 1 = ref URL, group 2 = bare URL
+    const isRef = !!match[1];
+
+    if (isRef) {
+      // Wiki ref: render as a small "source" link icon
+      nodes.push(
+        <a
+          key={`link-${key++}`}
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="inline-flex items-center gap-0.5 text-blue-600 hover:text-blue-800 hover:underline"
+          title={`Source: ${url}`}
+        >
+          <ExternalLink className="h-3 w-3" />
+          <span className="text-[10px]">source</span>
+        </a>,
+      );
+    } else {
+      // Bare URL: render as clickable link with the URL as text
+      nodes.push(
+        <a
+          key={`link-${key++}`}
+          href={url}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-blue-600 hover:text-blue-800 hover:underline break-all"
+        >
+          {url}
+        </a>,
+      );
+    }
+
+    lastIndex = match.index + match[0].length;
+  }
+
+  // Remaining text after last match
+  if (lastIndex < text.length) {
+    nodes.push(text.slice(lastIndex));
+  }
+
+  return nodes;
+}
+
 interface Props {
   store: StoreDTO;
   onEdit: (store: StoreDTO) => void;
   onUpdated?: (store: StoreDTO) => void;
+  onDelete?: (id: string) => void;
+  onToggleLock?: (id: string, locked: boolean) => void;
+  isAdmin?: boolean;
 }
 
-export function StorePopupContent({ store, onEdit, onUpdated }: Props) {
+export function StorePopupContent({ store, onEdit, onUpdated, onDelete, onToggleLock, isAdmin }: Props) {
   const [active, setActive] = useState<boolean | null>(store.active);
   const [saving, setSaving] = useState(false);
   const [lightbox, setLightbox] = useState<number | null>(null);
@@ -44,7 +114,7 @@ export function StorePopupContent({ store, onEdit, onUpdated }: Props) {
     setActive(store.active);
   }, [store.active, store.id]);
 
-  const color = CHAIN_COLORS[store.chain] || "#888";
+  const color = getChainColor(store.chain);
   const act = activeLabel(active);
 
   async function toggleActive() {
@@ -81,9 +151,21 @@ export function StorePopupContent({ store, onEdit, onUpdated }: Props) {
             <div className="text-[11px] text-muted-foreground truncate">{loc}</div>
           )}
         </div>
-        <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${act.cls}`}>
-          {act.text}
-        </Badge>
+        <div className="flex flex-col items-end gap-0.5">
+          <Badge variant="outline" className={`text-[10px] px-1.5 py-0 ${act.cls}`}>
+            {act.text}
+          </Badge>
+          {store.locked && (
+            <Badge variant="outline" className="text-[9px] px-1 py-0 bg-amber-100 text-amber-700 border-amber-200">
+              🔒 Locked
+            </Badge>
+          )}
+          {store.pending && (
+            <Badge variant="outline" className="text-[9px] px-1 py-0 bg-blue-100 text-blue-700 border-blue-200">
+              ⏳ Pending
+            </Badge>
+          )}
+        </div>
       </div>
 
       {/* Active toggle */}
@@ -177,8 +259,62 @@ export function StorePopupContent({ store, onEdit, onUpdated }: Props) {
           <div className="font-medium flex items-center gap-1 text-muted-foreground mb-0.5">
             <FileText className="h-3 w-3" /> Notes
           </div>
-          <div className="whitespace-pre-wrap break-words">{store.notes}</div>
+          <div className="whitespace-pre-wrap break-words">{linkifyText(store.notes)}</div>
         </div>
+      )}
+
+      {/* Tags (clickable to toggle "independent") */}
+      {store.tags && store.tags.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-1">
+          {store.tags.map((t) => (
+            <Badge
+              key={t}
+              variant="outline"
+              className="text-[9px] px-1.5 py-0 bg-muted/50 cursor-default"
+            >
+              {t}
+            </Badge>
+          ))}
+          <Button
+            size="sm"
+            variant="ghost"
+            className="h-4 text-[9px] px-1"
+            onClick={async () => {
+              const hasInd = store.tags.includes("independent");
+              const newTags = hasInd
+                ? store.tags.filter((t) => t !== "independent")
+                : [...store.tags, "independent"];
+              try {
+                const updated = await patchStore(store.id, { tags: newTags });
+                onUpdated?.(updated);
+              } catch {
+                // ignore
+              }
+            }}
+            title="Toggle 'independent' tag"
+          >
+            <Tag className="h-2.5 w-2.5 mr-0.5" />
+            {store.tags.includes("independent") ? "remove independent" : "add independent"}
+          </Button>
+        </div>
+      )}
+      {!store.tags?.length && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="h-4 text-[9px] px-1 mb-2"
+          onClick={async () => {
+            try {
+              const updated = await patchStore(store.id, { tags: ["independent"] });
+              onUpdated?.(updated);
+            } catch {
+              // ignore
+            }
+          }}
+          title="Add 'independent' tag"
+        >
+          <Tag className="h-2.5 w-2.5 mr-0.5" /> add independent tag
+        </Button>
       )}
 
       {/* Footer */}
@@ -187,14 +323,45 @@ export function StorePopupContent({ store, onEdit, onUpdated }: Props) {
           ID: <span className="font-mono">{store.id}</span>
           {store.storeNumber && <> · #{store.storeNumber}</>}
         </div>
-        <Button
-          size="sm"
-          variant="secondary"
-          className="h-6 text-[11px] px-2"
-          onClick={() => onEdit(store)}
-        >
-          <Pencil className="h-3 w-3 mr-1" /> Edit
-        </Button>
+        <div className="flex items-center gap-1">
+          {/* Lock/unlock (admin only) */}
+          {isAdmin && onToggleLock && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-6 text-[11px] px-1.5"
+              onClick={() => onToggleLock(store.id, store.locked ?? false)}
+              title={store.locked ? "Unlock entry" : "Lock entry"}
+            >
+              {store.locked ? <Lock className="h-3 w-3 text-amber-600" /> : <Unlock className="h-3 w-3" />}
+            </Button>
+          )}
+          {/* Delete (admin only) */}
+          {isAdmin && onDelete && (
+            <Button
+              size="sm"
+              variant="ghost"
+              className="h-6 text-[11px] px-1.5 text-destructive"
+              onClick={() => {
+                if (confirm(`Delete ${store.chain} – ${store.city} (${store.id})?\n\nThis cannot be undone.`)) {
+                  onDelete(store.id);
+                }
+              }}
+              title="Delete entry"
+            >
+              <Trash2 className="h-3 w-3" />
+            </Button>
+          )}
+          {/* Edit (everyone) */}
+          <Button
+            size="sm"
+            variant="secondary"
+            className="h-6 text-[11px] px-2"
+            onClick={() => onEdit(store)}
+          >
+            <Pencil className="h-3 w-3 mr-1" /> Edit
+          </Button>
+        </div>
       </div>
 
       {/* Lightbox dialog */}

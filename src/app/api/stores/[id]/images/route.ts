@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { db } from "@/lib/db";
-import type { StoreImage } from "@/lib/types/store";
+import { verifyToken, COOKIE } from "@/lib/auth";
+import { cookies } from "next/headers";
 import { saveImage } from "@/lib/storage";
 import { randomUUID } from "crypto";
+import sharp from "sharp";
+
+export const dynamic = "force-dynamic";
 
 const ACCEPTED = new Set([
   "image/jpeg",
@@ -10,19 +14,23 @@ const ACCEPTED = new Set([
   "image/webp",
   "image/gif",
 ]);
-// 4 MB — keeps us under Vercel's 4.5 MB serverless function body limit.
-const MAX_BYTES = 4 * 1024 * 1024;
+const MAX_BYTES = 4 * 1024 * 1024; // 4 MB
 
-// POST /api/stores/[id]/images  (multipart/form-data: field "file", optional "caption")
+// POST /api/stores/[id]/images (multipart/form-data: field "file", optional "caption")
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params;
+  const isAdmin = await verifyToken((await cookies()).get(COOKIE)?.value);
+
   const store = await db.store.findUnique({ where: { id } });
   if (!store) {
     return NextResponse.json({ error: "Store not found" }, { status: 404 });
   }
+
+  // Images are always allowed (even on locked stores) per user request —
+  // images and notes remain editable even when core fields are locked.
 
   const form = await req.formData();
   const file = form.get("file");
@@ -44,24 +52,37 @@ export async function POST(
     );
   }
 
-  const ext = file.name.split(".").pop() || "jpg";
+  // Resize with sharp: 1200px wide, JPEG quality 82
+  const rawBytes = Buffer.from(await file.arrayBuffer());
+  const processed = await sharp(rawBytes)
+    .resize(1200, null, { withoutEnlargement: true })
+    .jpeg({ quality: 82 })
+    .toBuffer();
+
+  const ext = "jpg";
   const filename = `${randomUUID()}.${ext}`;
-  const bytes = Buffer.from(await file.arrayBuffer());
 
-  const { url } = await saveImage(id, filename, bytes, file.type);
+  // Save via storage helper (Vercel Blob in prod, local FS in dev)
+  const { url } = await saveImage(id, filename, processed, "image/jpeg");
 
-  // Append to store.images JSON
-  let images: StoreImage[] = [];
-  try {
-    images = store.images ? JSON.parse(store.images) : [];
-  } catch {
-    images = [];
-  }
-  images.push({ url, caption });
-  await db.store.update({
-    where: { id },
-    data: { images: JSON.stringify(images) },
+  // Get next sortOrder
+  const imageCount = await db.storeImage.count({ where: { storeId: id } });
+
+  // Create StoreImage record
+  const image = await db.storeImage.create({
+    data: {
+      storeId: id,
+      url,
+      caption,
+      sortOrder: imageCount,
+    },
   });
 
-  return NextResponse.json({ image: { url, caption }, images }, { status: 201 });
+  // Return all images for this store
+  const images = await db.storeImage.findMany({
+    where: { storeId: id },
+    orderBy: { sortOrder: "asc" },
+  });
+
+  return NextResponse.json({ image, images }, { status: 201 });
 }

@@ -12,12 +12,12 @@ import {
 import MarkerClusterGroup from "react-leaflet-markercluster";
 import L from "leaflet";
 import type { StoreDTO } from "@/lib/types/store";
-import { CHAIN_COLORS } from "@/lib/types/store";
+import { getChainColor } from "@/lib/types/store";
 import { StorePopupContent } from "@/components/store-popup";
 
 // Build a custom divIcon for each store, colored by chain.
 function makePinIcon(chain: string, opts: { active?: boolean | null; highlight?: boolean } = {}) {
-  const color = (CHAIN_COLORS as Record<string, string>)[chain] || "#888";
+  const color = getChainColor(chain);
   const cls = [
     "store-pin",
     opts.active === true ? "pin-active" : "",
@@ -26,10 +26,10 @@ function makePinIcon(chain: string, opts: { active?: boolean | null; highlight?:
   const icon = L.divIcon({
     className: cls,
     html: `<span class="pin-dot" style="background:${color}"></span>`,
-    iconSize: [16, 16],
-    iconAnchor: [8, 8],
-    popupAnchor: [0, -10],
-    tooltipAnchor: [0, -12],
+    iconSize: [18, 18],
+    iconAnchor: [9, 9],
+    popupAnchor: [0, -12],
+    tooltipAnchor: [0, -14],
   });
   // Stash chain + color on the icon so cluster iconCreateFunction can read them.
   (icon as any).__chain = chain;
@@ -71,6 +71,9 @@ interface Props {
   highlightedIds: Set<string>;
   onEdit: (store: StoreDTO) => void;
   onUpdated?: (store: StoreDTO) => void;
+  onDelete?: (id: string) => void;
+  onToggleLock?: (id: string, locked: boolean) => void;
+  isAdmin?: boolean;
   focusStoreId?: string | null;
   bbox?: {
     minLat: number | null;
@@ -124,6 +127,9 @@ export function StoreMap({
   highlightedIds,
   onEdit,
   onUpdated,
+  onDelete,
+  onToggleLock,
+  isAdmin,
   focusStoreId,
   bbox,
 }: Props) {
@@ -190,11 +196,11 @@ export function StoreMap({
                   <div className="text-[10px] opacity-80">
                     {[s.city, s.state, s.country].filter(Boolean).join(", ")}
                   </div>
-                  {s.images.length > 0 && (
+                  {s.thumb && (
                     <div className="mt-1">
                       <img
-                        src={s.images[0].url}
-                        alt={s.images[0].caption || ""}
+                        src={s.thumb}
+                        alt=""
                         className="h-10 w-auto rounded-sm object-cover"
                       />
                     </div>
@@ -213,7 +219,14 @@ export function StoreMap({
 
               {/* Click popup */}
               <Popup>
-                <StorePopupContent store={s} onEdit={onEdit} onUpdated={onUpdated} />
+                <StorePopupContent
+                  store={s}
+                  onEdit={onEdit}
+                  onUpdated={onUpdated}
+                  onDelete={onDelete}
+                  onToggleLock={onToggleLock}
+                  isAdmin={isAdmin}
+                />
               </Popup>
             </Marker>
           );

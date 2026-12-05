@@ -21,13 +21,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { useToast } from "@/hooks/use-toast";
 
 interface Props {
@@ -57,6 +50,7 @@ const EMPTY_FORM = {
   closedDate: "",
   specialty: "",
   notes: "",
+  tags: [] as string[],
 };
 
 function toDateInput(iso: string | null | undefined): string {
@@ -97,6 +91,7 @@ export function StoreFormDialog({ open, onOpenChange, store, onSaved }: Props) {
           closedDate: toDateInput(store.closedDate),
           specialty: store.specialty || "",
           notes: store.notes || "",
+          tags: store.tags || [],
         });
         setImages(store.images);
       } else {
@@ -139,8 +134,12 @@ export function StoreFormDialog({ open, onOpenChange, store, onSaved }: Props) {
 
   async function handleDeleteImage(idx: number) {
     if (!store) return;
+    const img = images[idx];
+    if (!img) return;
     try {
-      const next = await deleteImage(store.id, idx);
+      // Use imageId if available (StoreImage table), else fall back to index
+      const imageId = img.id || String(idx);
+      const next = await deleteImage(store.id, imageId);
       setImages(next);
     } catch (err: any) {
       toast({
@@ -182,6 +181,7 @@ export function StoreFormDialog({ open, onOpenChange, store, onSaved }: Props) {
         closedDate: form.closedDate || null,
         specialty: form.specialty || null,
         notes: form.notes || null,
+        tags: form.tags || [],
       };
 
       if (isEdit && store) {
@@ -217,17 +217,17 @@ export function StoreFormDialog({ open, onOpenChange, store, onSaved }: Props) {
         <div className="grid grid-cols-2 gap-3 py-1">
           <div className="col-span-2 sm:col-span-1">
             <Label>Chain</Label>
-            <Select value={form.chain} onValueChange={(v) => set("chain", v as Chain)}>
-              <SelectTrigger>
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                {ALL_CHAINS.map((c) => (
-                  <SelectItem key={c} value={c}>{c}</SelectItem>
-                ))}
-                <SelectItem value="Custom">Custom</SelectItem>
-              </SelectContent>
-            </Select>
+            <Input
+              value={form.chain}
+              onChange={(e) => set("chain", e.target.value)}
+              list="chain-list"
+              placeholder="e.g. Blockbuster, Tower Video…"
+            />
+            <datalist id="chain-list">
+              {ALL_CHAINS.map((c) => (
+                <option key={c} value={c} />
+              ))}
+            </datalist>
           </div>
 
           <div className="col-span-2 sm:col-span-1">
@@ -368,6 +368,66 @@ export function StoreFormDialog({ open, onOpenChange, store, onSaved }: Props) {
               onChange={(e) => set("specialty", e.target.value)}
               placeholder="e.g. Games, Adult, Concessions"
             />
+          </div>
+
+          {/* Tags editor */}
+          <div className="col-span-2">
+            <Label>Tags</Label>
+            <div className="flex flex-wrap gap-1.5 mb-1.5">
+              {form.tags.map((tag) => (
+                <span
+                  key={tag}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-muted text-[11px]"
+                >
+                  {tag}
+                  <button
+                    type="button"
+                    onClick={() => set("tags", form.tags.filter((t) => t !== tag))}
+                    className="text-muted-foreground hover:text-destructive"
+                  >
+                    ×
+                  </button>
+                </span>
+              ))}
+              {form.tags.length === 0 && (
+                <span className="text-[11px] text-muted-foreground">No tags</span>
+              )}
+            </div>
+            <div className="flex gap-1.5">
+              <Input
+                placeholder="Type a tag name (e.g. independent, former)"
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const val = (e.target as HTMLInputElement).value.trim();
+                    if (val && !form.tags.includes(val)) {
+                      set("tags", [...form.tags, val]);
+                    }
+                    (e.target as HTMLInputElement).value = "";
+                  }
+                }}
+                className="h-8 text-xs"
+              />
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                className="h-8"
+                onClick={(e) => {
+                  const input = e.currentTarget.previousElementSibling as HTMLInputElement;
+                  const val = input.value.trim();
+                  if (val && !form.tags.includes(val)) {
+                    set("tags", [...form.tags, val]);
+                  }
+                  input.value = "";
+                }}
+              >
+                Add
+              </Button>
+            </div>
+            <p className="text-[10px] text-muted-foreground mt-1">
+              Press Enter or click Add. Tags like "independent" group stores in the sidebar filter.
+            </p>
           </div>
 
           <div className="col-span-2">

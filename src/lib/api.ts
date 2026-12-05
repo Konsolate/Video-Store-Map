@@ -106,11 +106,72 @@ export async function uploadImage(
   return res.json();
 }
 
-export async function deleteImage(id: string, index: number): Promise<StoreImage[]> {
-  const res = await fetch(`/api/stores/${id}/images/${index}`, {
+export async function deleteImage(storeId: string, imageId: string): Promise<StoreImage[]> {
+  const res = await fetch(`/api/stores/${storeId}/images/${imageId}`, {
     method: "DELETE",
   });
   if (!res.ok) throw new Error(`deleteImage: ${res.status}`);
   const data = await res.json();
   return data.images;
+}
+
+// --- Admin API helpers ---
+
+export async function adminLogin(password: string): Promise<boolean> {
+  const res = await fetch("/api/admin/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password }),
+  });
+  return res.ok;
+}
+
+export async function adminLogout(): Promise<void> {
+  await fetch("/api/admin/logout", { method: "POST" });
+}
+
+export async function adminSession(): Promise<boolean> {
+  const res = await fetch("/api/admin/session", { cache: "no-store" });
+  if (!res.ok) return false;
+  const data = await res.json();
+  return data.isAdmin === true;
+}
+
+export async function fetchDuplicates(): Promise<any> {
+  const res = await fetch("/api/admin/duplicates", { cache: "no-store" });
+  if (!res.ok) throw new Error(`fetchDuplicates: ${res.status}`);
+  return res.json();
+}
+
+export async function fetchBroken(): Promise<any> {
+  const res = await fetch("/api/admin/broken", { cache: "no-store" });
+  if (!res.ok) throw new Error(`fetchBroken: ${res.status}`);
+  return res.json();
+}
+
+export async function toggleLock(id: string, locked: boolean): Promise<boolean> {
+  const res = await fetch(`/api/stores/${id}/lock`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ locked }),
+  });
+  return res.ok;
+}
+
+export async function mergeStores(
+  loserId: string,
+  targetId: string,
+  opts: { carryImages?: boolean; carryNotes?: boolean },
+): Promise<any> {
+  const res = await fetch(`/api/stores/${loserId}/merge`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      targetId,
+      carryImages: opts.carryImages ?? true,
+      carryNotes: opts.carryNotes ?? true,
+    }),
+  });
+  if (!res.ok) throw new Error(`mergeStores: ${res.status}`);
+  return res.json();
 }

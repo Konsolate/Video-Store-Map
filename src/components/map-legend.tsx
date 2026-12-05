@@ -1,7 +1,7 @@
 "use client";
 
 import type { Chain } from "@/lib/types/store";
-import { ALL_CHAINS, CHAIN_COLORS } from "@/lib/types/store";
+import { ALL_CHAINS, getChainColor } from "@/lib/types/store";
 
 interface Props {
   countsPerChain: Record<string, number>;
@@ -24,7 +24,7 @@ export function MapLegend({ countsPerChain, activeCount, closedCount, unknownCou
             <div key={c} className="flex items-center gap-2 text-[11px]">
               <span
                 className="h-2.5 w-2.5 rounded-full shrink-0"
-                style={{ background: CHAIN_COLORS[c as Chain] }}
+                style={{ background: getChainColor(c) }}
                 aria-hidden
               />
               <span className="flex-1 truncate">{c}</span>

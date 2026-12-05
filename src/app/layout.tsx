@@ -14,9 +14,9 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Blockbuster Worldwide Map",
-  description: "Interactive map of video rental store locations worldwide. Search, filter by chain, click pins for full store details, add new locations with image uploads.",
-  keywords: ["Blockbuster", "video rental", "interactive map", "Fandom wiki", "store locations"],
+  title: "Video Store Map",
+  description: "Interactive worldwide map of former and current video rental store locations across all chains.",
+  keywords: ["video rental", "Blockbuster", "interactive map", "Fandom wiki", "store locations"],
   authors: [{ name: "Z.ai" }],
   icons: {
     icon: "https://z-cdn.chatglm.cn/z-ai/static/logo.svg",
