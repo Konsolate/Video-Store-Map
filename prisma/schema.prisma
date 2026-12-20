@@ -11,10 +11,9 @@ datasource db {
 }
 
 model Store {
-  // The original sheet id, e.g. "bb-00000", "hv-0001"
   id           String   @id
   chain        String
-  storeName    String   @default("") // display name (e.g. "Blockbuster – Bend")
+  storeName    String   @default("")
   city         String
   state        String
   country      String
@@ -25,30 +24,36 @@ model Store {
   storeNumber  String
   lat          Float?
   lng          Float?
-  geoSource    String? // "city" | "country" | "state" | "mapbox" | "user" | null
+  geoSource    String?
 
-  // User-editable fields (per spec)
-  active       Boolean? // null = unknown, true = open, false = closed
-  openedDate   DateTime?
-  renamedDate  DateTime?
+  active       Boolean?
+  openedDate   String?
+  renamedDate  String?
   renamedTo    String?
-  closedDate   DateTime?
+  closedDate   String?
   specialty    String?
   notes        String?
 
-  // Tags stored as JSON array: ["independent", "former", etc.]
+  // --- NEW fields (added alongside existing, no migration needed) ---
+  sub_locality    String?   // neighborhood / district
+  plus_code       String?   // Open Location Code (e.g. "85FRH2MM+34")
+  relocatedDate   String? // when the store moved
+  relocatedTo     String?   // new location description
+  homepage        String?   // store website URL
+  streetView      String?   // Google Maps Street View URL
+  founder         String?   // founder/creator name (chain-level, stored per-store)
+
+  // Tags + images
   tags         String   @default("[]")
-
-  // --- Admin/locking fields ---
-  locked       Boolean  @default(false)   // true = no edits except admin
-  lockedBy     String   @default("")       // who locked it
-  lockedAt     DateTime?                   // when
-  pending      Boolean  @default(false)   // true = public submission awaiting approval
-  source       String   @default("import") // "import" | "public" | "admin"
-  createdBy    String   @default("")
-
-  // Images — now a separate table (StoreImage)
   images       StoreImage[]
+
+  // Admin/locking
+  locked       Boolean  @default(false)
+  lockedBy     String   @default("")
+  lockedAt     DateTime?
+  pending      Boolean  @default(false)
+  source       String   @default("import")
+  createdBy    String   @default("")
 
   createdAt    DateTime @default(now())
   updatedAt    DateTime @updatedAt
